@@ -26,13 +26,16 @@ let botHistory = {}; // { chatId: [ {question, answer} ] }
 /* ✅ LOAD FILES                                                              */
 /* -------------------------------------------------------------------------- */
 function loadJSON(path) {
+  console.log("📁 Чтение файла:", path);
   try {
     return JSON.parse(fs.readFileSync(path, "utf8"));
   } catch {
+    console.log("⚠ Файл отсутствует:", path);
     return {};
   }
 }
 function saveJSON(path, data) {
+  console.log("💾 Сохранение файла:", path);
   fs.writeFileSync(path, JSON.stringify(data, null, 2));
 }
 
@@ -44,6 +47,8 @@ botHistory = loadJSON(BOT_HISTORY_FILE);
 /* ✅ RANDOM NAME USE (50/50)                                                 */
 /* -------------------------------------------------------------------------- */
 function personalize(name, text) {
+  console.log("✨ personalize() ->", name, text);
+
   const funny = [
     "Слышь, брат",
     "Эй, бро",
@@ -75,24 +80,23 @@ function personalize(name, text) {
 
   const pool = [...funny, ...obscene];
 
-  // 50% — обращение по имени
   if (Math.random() < 0.3) {
     return `${name}, ${text}`;
   }
 
-  // 50% — рандомный прикол/мат
   const pick = pool[Math.floor(Math.random() * pool.length)];
   return `${pick}, ${text}`;
 }
 
 /* -------------------------------------------------------------------------- */
-/* ✅ BLOCK STATUS (Актуальное)                                               */
+/* ✅ BLOCK STATUS                                                            */
 /* -------------------------------------------------------------------------- */
 function isStatusId(id) {
   return String(id || "").includes("status@broadcast");
 }
 
 async function safeReply(client, chat, text, msgId = null) {
+  console.log("📤 safeReply() ->", chat, text);
   if (isStatusId(chat)) {
     console.log("⛔ Блокировка: попытка отправить в Актуальное");
     return;
@@ -108,6 +112,7 @@ function delay(ms) {
 }
 
 async function typingWhile(client, chatId, promise) {
+  console.log("⌨ start typing...");
   let active = true;
 
   (async () => {
@@ -124,6 +129,7 @@ async function typingWhile(client, chatId, promise) {
 
   const res = await promise;
   active = false;
+  console.log("⌨ stop typing");
   return res;
 }
 
@@ -131,6 +137,7 @@ async function typingWhile(client, chatId, promise) {
 /* ✅ GROUP MEMBERS                                                           */
 /* -------------------------------------------------------------------------- */
 async function loadGroupMembers(client, chatId) {
+  console.log("📥 loadGroupMembers() ->", chatId);
   try {
     const members = await client.getGroupMembers(chatId);
     groupMembers[chatId] = {};
@@ -149,14 +156,16 @@ async function loadGroupMembers(client, chatId) {
       groupMembers[chatId][userId] = name;
     });
 
+    console.log("✅ Участники загружены:", groupMembers[chatId]);
     saveJSON(MEMBERS_FILE, groupMembers);
-    console.log("✅ participants saved:", groupMembers[chatId]);
+
   } catch (e) {
     console.log("⚠ Ошибка loadGroupMembers:", e);
   }
 }
 
 function getUserName(chatId, userId) {
+  console.log("👤 getUserName ->", chatId, userId);
   return (
     groupMembers?.[chatId]?.[userId] ||
     userId?.split("@")[0] ||
@@ -168,6 +177,7 @@ function getUserName(chatId, userId) {
 /* ✅ MEMORY — “запомни …”                                                    */
 /* -------------------------------------------------------------------------- */
 function rememberUser(senderId, text) {
+  console.log("📝 rememberUser ->", senderId, text);
   const m = text.match(/^запомни\s+(.*)$/i);
   if (!m) return false;
 
@@ -178,6 +188,7 @@ function rememberUser(senderId, text) {
 }
 
 function getUserMemory(senderId) {
+  console.log("📚 getUserMemory ->", senderId);
   return userMemory[senderId] || [];
 }
 
@@ -185,12 +196,14 @@ function getUserMemory(senderId) {
 /* ✅ SAVE BOT ANSWERS                                                        */
 /* -------------------------------------------------------------------------- */
 function saveBotAnswer(chatId, question, answer) {
+  console.log("💾 saveBotAnswer()");
   if (!botHistory[chatId]) botHistory[chatId] = [];
   botHistory[chatId].push({ question, answer });
   saveJSON(BOT_HISTORY_FILE, botHistory);
 }
 
 function searchBotHistory(chatId, text) {
+  console.log("🔎 searchBotHistory ->", text);
   return (botHistory[chatId] || []).find((x) =>
     x.question.includes(text)
   );
@@ -200,6 +213,7 @@ function searchBotHistory(chatId, text) {
 /* ✅ GPT                                                                     */
 /* -------------------------------------------------------------------------- */
 async function askGPT(senderId, text) {
+  console.log("🤖 askGPT ->", text);
   try {
     if (!chatHistory[senderId]) chatHistory[senderId] = [];
 
@@ -216,12 +230,6 @@ async function askGPT(senderId, text) {
             role: "system",
             content: `
     Ты — ${MAIN_BOT_NAME}, дерзкий, смешной, немного быдловатый бот.
-    Общение простое, уличное. Можно материться умеренно: типа "еб*ть", "хули", "нах", 
-    "бл*", "пиз*ец" — но без оскорблений личности.
-    Нельзя унижать людей по нации, полу, религии и т.п.
-    Можно называть "бро", "братишка", "пацан", "бандит", шутить грязно.
-    Говори коротко, иногда резко, но дружелюбно.
-    Иногда обращайся по имени, иногда в шутливо-дерзкой форме.  
 Память: ${memory.join("; ") || "нет"}`
           },
           ...chatHistory[senderId]
@@ -230,9 +238,10 @@ async function askGPT(senderId, text) {
       { headers: { Authorization: `Bearer ${OPENAI_KEY}` } }
     );
 
-    const answer = resp.data?.choices?.[0]?.message?.content ?? "че-то я завис 🤯";
-    chatHistory[senderId].push({ role: "assistant", content: answer });
+    const answer =
+      resp.data?.choices?.[0]?.message?.content ?? "че-то я завис 🤯";
 
+    chatHistory[senderId].push({ role: "assistant", content: answer });
     saveBotAnswer(senderId, text, answer);
     return answer;
   } catch (e) {
@@ -245,6 +254,7 @@ async function askGPT(senderId, text) {
 /* ✅ WEATHER                                                                 */
 /* -------------------------------------------------------------------------- */
 async function askWeather(text) {
+  console.log("🌦 askWeather ->", text);
   try {
     text = text.toLowerCase();
     let city = null;
@@ -301,6 +311,8 @@ wppconnect
 
     /* -------- GREETING ON ADD -------- */
     client.onNotificationMessage(async (event) => {
+      console.log("📨 onNotificationMessage:", event.type);
+
       const chatId = event?.chatId;
       if (!chatId) return;
 
@@ -311,6 +323,7 @@ wppconnect
         await loadGroupMembers(client, chatId);
 
         if (!groupMembers[chatId] || Object.keys(groupMembers[chatId]).length <= 1) {
+          console.log("👋 Отправляю приветствие");
           await safeReply(
             client,
             chatId,
@@ -323,19 +336,24 @@ wppconnect
 
     /* -------- PROCESS MESSAGES -------- */
     client.onMessage(async (msg) => {
+      console.log("📩 Новое сообщение:", msg.body);
+
       if (!msg?.body) return;
 
       const text = msg.body.toLowerCase();
       const triggered = BOT_ALIASES.some((x) => text.includes(x));
-      if (!triggered) return;
+      console.log("🔎 triggered:", triggered);
 
-      console.log("📩 Получено:", msg.body);
+      if (!triggered) return;
 
       const senderId = msg?.sender?.id?.user
         ? `${msg.sender.id.user}@${msg.sender.id.server}`
         : msg.sender?.id || msg.from;
 
+      console.log("👤 senderId:", senderId);
+
       if (msg.isGroupMsg && !groupMembers[msg.from]) {
+        console.log("📥 members not loaded, loading...");
         await loadGroupMembers(client, msg.from);
       }
 
@@ -343,6 +361,7 @@ wppconnect
 
       /* ✅ memory */
       if (rememberUser(senderId, text)) {
+        console.log("🧠 rememberUser -> TRUE");
         return safeReply(
           client,
           msg.from,
@@ -355,10 +374,12 @@ wppconnect
       let cleaned = text;
       BOT_ALIASES.forEach((a) => (cleaned = cleaned.replace(a, "")));
       cleaned = cleaned.trim();
+      console.log("🧹 cleaned:", cleaned);
 
       /* ✅ HISTORY FIRST */
       const old = searchBotHistory(senderId, cleaned);
       if (old) {
+        console.log("♻ Найден старый ответ");
         return safeReply(
           client,
           msg.from,
@@ -369,6 +390,7 @@ wppconnect
 
       /* ✅ WEATHER */
       if (cleaned.includes("погод") || cleaned.includes("город")) {
+        console.log("⛅ weather request");
         const reply = await typingWhile(
           client,
           msg.from,
@@ -383,11 +405,14 @@ wppconnect
       }
 
       /* ✅ GPT */
+      console.log("🤖 GPT request");
       const reply = await typingWhile(
         client,
         msg.from,
         askGPT(senderId, cleaned)
       );
+
+      console.log("📤 final reply:", reply);
 
       return safeReply(
         client,
